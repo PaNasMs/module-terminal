@@ -104,9 +104,9 @@ function socketMock() {
     error() {
       this.onerror?.({});
     }
-    remoteClose() {
+    remoteClose(code = 1006) {
       this.readyState = MockWebSocket.CLOSED;
-      this.onclose?.({});
+      this.onclose?.({ code, wasClean: code === 1000 });
     }
   }
   window.WebSocket = MockWebSocket;
@@ -242,6 +242,7 @@ async function inspect(page, action, width, identity, cancelLabel) {
 
 try {
   const page = await visit("en", "light", "solid", 1440);
+  await expect(page.locator(".terminal-activity > summary")).toHaveCount(0);
   const t = dictionaries.en;
   const dialog = page.getByRole("dialog");
   const closeOneName = t.terminalCloseTitle.replace("{{id}}", "1");
@@ -249,6 +250,7 @@ try {
     name: closeOneName,
     exact: true,
   });
+  await page.evaluate(() => window.__terminalSockets[0].open());
   await closeOne.click();
   await expect(
     dialog.getByRole("heading", { name: closeOneName, exact: true }),
@@ -263,14 +265,13 @@ try {
   });
   await expect(cancel).toBeFocused();
   await inspect(page, closeOneConfirm, 1440, "individual close", t.cancel);
-  await page.evaluate(() => window.__terminalSockets[0].open());
   await expect(cancel).toBeFocused();
   await cancel.click();
   await expect(closeOne).toBeFocused();
   assert.deepEqual(
     await page.evaluate(() => window.__terminalCloseCalls),
     [],
-    "Cancel leaves the connecting socket open",
+    "Cancel leaves the connected socket open",
   );
   const retainedHost = page.locator(".terminal-session-host");
   await retainedHost.evaluate((element) =>
@@ -304,10 +305,6 @@ try {
     "returning to the terminal neither closes nor recreates the socket",
   );
 
-  await page.evaluate(() => window.__terminalSockets[0].error());
-  await expect(
-    page.getByRole("img", { name: t.connection_error_0e1c60a0 }),
-  ).toBeVisible();
   await closeOne.click();
   await expect(cancel).toBeFocused();
   await closeOneConfirm.click();
@@ -324,10 +321,14 @@ try {
   await expect
     .poll(() => page.evaluate(() => window.__terminalSockets.length))
     .toBe(2);
-  await page.evaluate(() => window.__terminalSockets[1].remoteClose());
-  await expect(
-    page.getByRole("img", { name: t.terminal_closed_c50ea89b }),
-  ).toBeVisible();
+  await page.evaluate(() => {
+    const socket = window.__terminalSockets[1];
+    socket.open();
+    socket.onmessage({ data: "terminal:closed" });
+    socket.error();
+    socket.remoteClose();
+  });
+  await expect(page.locator(".terminal-connection")).toHaveText(t.terminal_closed_c50ea89b);
   await page
     .getByRole("button", {
       name: t.terminalCloseTitle.replace("{{id}}", "2"),
@@ -348,6 +349,7 @@ try {
   await expect
     .poll(() => page.evaluate(() => window.__terminalSockets.length))
     .toBe(4);
+  await page.evaluate(() => window.__terminalSockets.slice(2).forEach(socket => socket.open()));
   const indicator = page.locator(".terminal-activity > summary");
   await indicator.click();
   await page.getByRole("button", { name: t.stopAll, exact: true }).click();
@@ -378,6 +380,7 @@ try {
   await expect
     .poll(() => page.evaluate(() => window.__terminalSockets.length))
     .toBe(5);
+  await page.evaluate(() => window.__terminalSockets.slice(4).forEach(socket => socket.open()));
   await expect(dialog).toContainText("Terminal 3, Terminal 4");
   await closeAll.click();
   await expect
@@ -392,6 +395,7 @@ try {
   await expect
     .poll(() => page.evaluate(() => window.__terminalSockets.length))
     .toBe(6);
+  await page.evaluate(() => window.__terminalSockets.slice(5).forEach(socket => socket.open()));
   await page.locator(".terminal-activity > summary").click();
   await page.getByRole("button", { name: t.stopAll, exact: true }).click();
   await expect(dialog).toContainText("Terminal 5, Terminal 6");
@@ -478,8 +482,18 @@ try {
             name: labels.terminalCloseTitle.replace("{{id}}", "1"),
             exact: true,
           });
+          const status = matrixPage.locator('.terminal-connection[role="status"]');
+          await expect(status).toHaveText(labels.connecting_40b27edf);
+          await expect(matrixPage.locator(".terminal-activity")).toHaveCount(0);
           if (width < 640) {
-            await matrixPage.evaluate(() => window.__terminalSockets[0].remoteClose());
+            await matrixPage.evaluate((width) => {
+              const socket = window.__terminalSockets[0];
+              if (width === 390) socket.open();
+              socket.error();
+              socket.remoteClose();
+            }, width);
+            await expect(status).toHaveText(width === 390 ? labels.disconnected : labels.connection_error_0e1c60a0);
+            await expect(matrixPage.locator(".terminal-activity")).toHaveCount(0);
             const reconnect = matrixPage.getByRole("button", { name: labels.reconnect });
             await expect(reconnect).toBeVisible();
             for (const control of [trigger, reconnect]) {
@@ -491,6 +505,10 @@ try {
             await expect(reconnect).toHaveCount(0);
             await expect.poll(() => matrixPage.evaluate(() => window.__terminalSockets.length)).toBe(2);
           }
+          await expect(status).toHaveText(labels.connecting_40b27edf);
+          await matrixPage.evaluate(() => window.__terminalSockets.at(-1).open());
+          await expect(status).toHaveText(labels.mounted_81e0cd16);
+          await expect(matrixPage.locator(".terminal-activity > summary")).toContainText("1");
           await trigger.press("Enter");
           const action = dialogPage.getByRole("button", {
             name: labels.terminalCloseTitle.replace("{{id}}", "1"),
@@ -534,6 +552,17 @@ try {
     }
   }
 
+  for (const code of [1000, 1006, 1008]) {
+    const tab = await visit("en", "light", "solid", 1440);
+    await tab.evaluate((code) => {
+      const socket = window.__terminalSockets[0];
+      socket.open();
+      socket.remoteClose(code);
+    }, code);
+    await expect(tab.locator(".terminal-connection")).toHaveText(code === 1000 ? t.terminal_closed_c50ea89b : t.disconnected);
+    await expect(tab.locator(".terminal-activity")).toHaveCount(0);
+    await tab.close();
+  }
   assert.deepEqual(errors, [], "no browser or console errors");
   console.log(
     "PASS built terminal module: live/closed state handling, Cancel safety, navigation persistence, exact close-all snapshot, last-session focus, loaded font, complete dialog geometry, and 36 locale/theme/viewport cases",

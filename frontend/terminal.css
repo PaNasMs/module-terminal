@@ -3,7 +3,7 @@
 .terminal-connection { display: inline-flex; padding: 5px; color: #aab4c0; }
 .terminal-connection svg { width: 20px; height: 20px; }
 .terminal-connection-connected { color: #7bdbaa; }
-.terminal-connection-error { color: #ff9b94; }
+.terminal-connection-disconnected, .terminal-connection-error { color: #ff9b94; }
 .terminal-status-overlay .button { background: transparent; border: 0; color: #e6edf3; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; }
 .terminal-session-host { height: max(300px, calc(100dvh - 250px)); padding: 12px; background: #000; }
 .terminal-workspace [hidden] { display: none; }

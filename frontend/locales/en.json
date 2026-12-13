@@ -1,4 +1,5 @@
 {
+  "disconnected": "Connection lost",
   "connecting_40b27edf": "Connecting…",
   "mounted_81e0cd16": "Connected",
   "terminal_closed_c50ea89b": "Terminal closed",
