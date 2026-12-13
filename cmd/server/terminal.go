@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/PaNasMs/module-sdk/auth"
 	"github.com/PaNasMs/module-sdk/userfiles"
 	"github.com/coder/websocket"
 	"golang.org/x/sys/unix"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -117,23 +119,8 @@ func terminalHandler(allowed map[string]bool) http.HandlerFunc {
 			log.Printf("terminal closed user=%s", id.Username)
 		}()
 		go func() {
-			buf := make([]byte, 8192)
-			for {
-				n, e := master.Read(buf)
-				if n > 0 {
-					cx, stop := context.WithTimeout(ctx, 5*time.Second)
-					err := c.Write(cx, websocket.MessageBinary, buf[:n])
-					stop()
-					if err != nil {
-						cancel()
-						return
-					}
-				}
-				if e != nil {
-					cancel()
-					return
-				}
-			}
+			defer cancel()
+			forwardOutput(ctx, c, master)
 		}()
 		for {
 			_, raw, e := c.Read(ctx)
@@ -156,6 +143,30 @@ func terminalHandler(allowed map[string]bool) http.HandlerFunc {
 			} else if msg.Type == "resize" && msg.Rows >= 2 && msg.Rows <= 300 && msg.Cols >= 10 && msg.Cols <= 500 {
 				unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Row: msg.Rows, Col: msg.Cols})
 			}
+		}
+	}
+}
+
+func forwardOutput(ctx context.Context, c *websocket.Conn, master io.Reader) {
+	buf := make([]byte, 8192)
+	for {
+		n, e := master.Read(buf)
+		if n > 0 {
+			cx, stop := context.WithTimeout(ctx, 5*time.Second)
+			err := c.Write(cx, websocket.MessageBinary, buf[:n])
+			stop()
+			if err != nil {
+				return
+			}
+		}
+		if e != nil {
+			// Linux PTYs report EIO when the slave closes. The proxy relays data frames only.
+			if errors.Is(e, io.EOF) || errors.Is(e, syscall.EIO) {
+				cx, stop := context.WithTimeout(ctx, 5*time.Second)
+				_ = c.Write(cx, websocket.MessageText, []byte("terminal:closed"))
+				stop()
+			}
+			return
 		}
 	}
 }

@@ -26,7 +26,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import type { DialogContentProps as RadixDialogContentProps } from "@radix-ui/react-dialog";
 import { Link } from "react-router-dom";
 const liveSessions = new Set<number>();
-const registeredSessions = new Set<number>();
+const connectionLabels = {
+  connecting: "connecting_40b27edf",
+  connected: "mounted_81e0cd16",
+  closed: "terminal_closed_c50ea89b",
+  error: "connection_error_0e1c60a0",
+  disconnected: "disconnected",
+} as const;
 const listeners = new Set<() => void>();
 const stopListeners = new Set<(ids: number[]) => void>();
 const subscribe = (listener: () => void) => {
@@ -40,10 +46,6 @@ function setLive(id: number, live: boolean) {
   if (live) liveSessions.add(id);
   else liveSessions.delete(id);
   listeners.forEach((listener) => listener());
-}
-function registerSession(id: number, registered: boolean) {
-  if (registered) registeredSessions.add(id);
-  else registeredSessions.delete(id);
 }
 function closeSessions(ids: number[]) {
   stopListeners.forEach((stop) => stop(ids));
@@ -185,7 +187,7 @@ function TerminalIndicator({ reportActivity }: BackgroundIndicatorProps) {
         ref={stopButton}
         onClick={() => {
           if (menu.current) menu.current.open = false;
-          setConfirmIds([...registeredSessions]);
+          setConfirmIds([...liveSessions]);
           setConfirm(true);
         }}
       >
@@ -238,9 +240,10 @@ function TerminalSession({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const activate = useRef<(() => void) | null>(null);
-  const [connection, setConnection] = useState("idle");
+  const [connection, setConnection] = useState<keyof typeof connectionLabels>("connecting");
   const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState("");
+  const status = tr(connectionLabels[connection]);
+  const failed = connection === "error" || connection === "disconnected";
   useEffect(() => {
     if (!host.current) return;
     Terminal.strings.promptLabel = tr("terminalInput");
@@ -278,31 +281,35 @@ function TerminalSession({
       `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/v1/terminal`,
     );
     socket.binaryType = "arraybuffer";
-    registerSession(id, true);
-    setLive(id, true);
     setConnection("connecting");
-    setStatus(tr("connecting_40b27edf"));
+    let opened = false;
+    let ended = false;
+    const finish = (clean: boolean) => {
+      if (ended) return;
+      ended = true;
+      setLive(id, false);
+      setConnection(!opened ? "error" : clean ? "closed" : "disconnected");
+    };
     const send = (v: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(v));
     };
     socket.onopen = () => {
       setConnection("connected");
-      setStatus(tr("mounted_81e0cd16"));
+      opened = true;
+      setLive(id, true);
       fitVisible();
       send({ type: "resize", rows: term.rows, cols: term.cols });
       if (host.current?.offsetWidth) term.focus();
     };
-    socket.onmessage = (e) =>
+    socket.onmessage = (e) => {
+      if (e.data === "terminal:closed") {
+        finish(true);
+        return;
+      }
       term.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
-    socket.onclose = () => {
-      setLive(id, false);
-      setConnection("closed");
-      setStatus(tr("terminal_closed_c50ea89b"));
     };
-    socket.onerror = () => {
-      setConnection("error");
-      setStatus(tr("connection_error_0e1c60a0"));
-    };
+    socket.onclose = (event) => finish(event.wasClean && event.code === 1000);
+    socket.onerror = () => finish(false);
     const input = term.onData((data) => send({ type: "input", data }));
     const resize = term.onResize((s) =>
       send({ type: "resize", rows: s.rows, cols: s.cols }),
@@ -311,7 +318,6 @@ function TerminalSession({
     observer.observe(host.current);
     return () => {
       setLive(id, false);
-      registerSession(id, false);
       observer.disconnect();
       input.dispose();
       resize.dispose();
@@ -336,15 +342,15 @@ function TerminalSession({
       <div className="terminal-status-overlay">
         <span
           className={`terminal-connection terminal-connection-${connection}`}
-          role="img"
+          role="status"
           title={status}
-          aria-label={status}
         >
+          <span className="sr-only">{status}</span>
           <Icon
             path={
               connection === "connected"
                 ? mdiCheckCircleOutline
-                : connection === "error"
+                : failed
                   ? mdiAlertCircleOutline
                   : connection === "closed"
                     ? mdiLanDisconnect
@@ -352,7 +358,7 @@ function TerminalSession({
             }
           />
         </span>
-        {["closed", "error"].includes(connection) && (
+        {(connection === "closed" || failed) && (
           <Button
             title={tr("reconnect")}
             aria-label={tr("reconnect")}
