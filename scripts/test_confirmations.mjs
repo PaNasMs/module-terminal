@@ -470,7 +470,7 @@ try {
   for (const language of ["en", "ru", "uk"]) {
     for (const theme of ["light", "dark"]) {
       for (const surface of ["solid", "glass"]) {
-        for (const width of [320, 1440]) {
+        for (const width of [320, 390, 1440]) {
           const matrixPage = await visit(language, theme, surface, width);
           const labels = dictionaries[language];
           const dialogPage = matrixPage.getByRole("dialog");
@@ -478,7 +478,20 @@ try {
             name: labels.terminalCloseTitle.replace("{{id}}", "1"),
             exact: true,
           });
-          await trigger.click();
+          if (width < 640) {
+            await matrixPage.evaluate(() => window.__terminalSockets[0].remoteClose());
+            const reconnect = matrixPage.getByRole("button", { name: labels.reconnect });
+            await expect(reconnect).toBeVisible();
+            for (const control of [trigger, reconnect]) {
+              const box = await control.boundingBox();
+              assert(box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
+              await expect(control).toHaveText(await control.getAttribute("aria-label"));
+            }
+            await reconnect.press("Enter");
+            await expect(reconnect).toHaveCount(0);
+            await expect.poll(() => matrixPage.evaluate(() => window.__terminalSockets.length)).toBe(2);
+          }
+          await trigger.press("Enter");
           const action = dialogPage.getByRole("button", {
             name: labels.terminalCloseTitle.replace("{{id}}", "1"),
             exact: true,
@@ -513,7 +526,7 @@ try {
           ).toBeFocused();
           assert.deepEqual(
             await matrixPage.evaluate(() => window.__terminalCloseCalls),
-            [0],
+            [width < 640 ? 1 : 0],
           );
           await matrixPage.close();
         }
@@ -523,7 +536,7 @@ try {
 
   assert.deepEqual(errors, [], "no browser or console errors");
   console.log(
-    "PASS built terminal module: live/closed state handling, Cancel safety, navigation persistence, exact close-all snapshot, last-session focus, loaded font, complete dialog geometry, and 24 locale/theme/viewport cases",
+    "PASS built terminal module: live/closed state handling, Cancel safety, navigation persistence, exact close-all snapshot, last-session focus, loaded font, complete dialog geometry, and 36 locale/theme/viewport cases",
   );
 } finally {
   await browser.close();

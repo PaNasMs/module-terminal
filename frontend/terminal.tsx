@@ -359,6 +359,7 @@ function TerminalSession({
             onClick={() => setAttempt((v) => v + 1)}
           >
             <Icon path={mdiRefresh} />
+            <span className="terminal-action-label">{tr("reconnect")}</span>
           </Button>
         )}
         <Button
@@ -369,6 +370,7 @@ function TerminalSession({
           }
         >
           <Icon path={mdiClose} />
+          <span className="terminal-action-label">{tr("terminalCloseTitle", { id })}</span>
         </Button>
       </div>
       <div ref={host} className="terminal-session-host" />

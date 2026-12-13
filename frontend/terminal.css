@@ -29,3 +29,24 @@
   border-radius: var(--radius-md);
   text-align: left;
 }
+
+.terminal-action-label { display: none; }
+@media (max-width: 639px) {
+  .terminal-status-overlay {
+    position: static;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 4px;
+  }
+  .terminal-connection { margin-right: auto; }
+  .terminal-status-overlay .button {
+    width: auto;
+    max-width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .terminal-action-label { display: inline; white-space: normal; overflow-wrap: anywhere; }
+}
