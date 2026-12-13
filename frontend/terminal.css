@@ -12,3 +12,20 @@
 .terminal-activity > summary { cursor: pointer; color: var(--second); }
 .terminal-activity .profile-dropdown { left: 0; right: auto; width: max-content; max-width: min(320px, 90vw); }
 .terminal-stop-dialog { max-width: 440px; }
+.terminal-task-actions {
+  display: grid;
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+.terminal-task-actions :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: var(--space-2);
+  background: var(--inset);
+  color: var(--ink);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  text-align: left;
+}

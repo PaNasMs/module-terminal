@@ -139,8 +139,12 @@ function TerminalCloseDialog({
     </Dialog.Root>
   );
 }
-function TerminalIndicator() {
+function TerminalIndicator({ reportActivity }: BackgroundIndicatorProps) {
   const count = useSyncExternalStore(subscribe, snapshot);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    reportActivity?.(Array.from(liveSessions, (id) => ({ id: String(id) })));
+  }, [count, reportActivity]);
   const menu = useRef<HTMLDetailsElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [confirmIds, setConfirmIds] = useState<number[]>([]);
@@ -163,48 +167,58 @@ function TerminalIndicator() {
     };
   }, []);
   if (!count && !confirm) return null;
+  const controls = (
+    <>
+      <strong>
+        {tr("runningSessions")}: {count}
+      </strong>
+      <Link
+        to="/terminal"
+        onClick={() => {
+          if (menu.current) menu.current.open = false;
+        }}
+      >
+        <Icon path={mdiConsole} size={18} />
+        {tr("returnToTerminal")}
+      </Link>
+      <button
+        ref={stopButton}
+        onClick={() => {
+          if (menu.current) menu.current.open = false;
+          setConfirmIds([...registeredSessions]);
+          setConfirm(true);
+        }}
+      >
+        <Icon path={mdiStop} size={18} />
+        {tr("stopAll")}
+      </button>
+    </>
+  );
   return (
     <>
-      <details ref={menu} className="profile-menu terminal-activity">
-        <summary
-          className="ongoing-task"
-          title={`${tr("runningSessions")}: ${count}`}
-          aria-label={`${tr("runningSessions")}: ${count}`}
-        >
-          <Icon path={mdiConsole} size={18} />
-          <span>{count}</span>
-        </summary>
-        <div className="profile-dropdown">
-          <strong>
-            {tr("runningSessions")}: {count}
-          </strong>
-          <Link
-            to="/terminal"
-            onClick={() => {
-              if (menu.current) menu.current.open = false;
-            }}
+      {reportActivity ? (
+        <div className="terminal-task-actions">{controls}</div>
+      ) : (
+        <details ref={menu} className="profile-menu terminal-activity">
+          <summary
+            className="ongoing-task"
+            title={`${tr("runningSessions")}: ${count}`}
+            aria-label={`${tr("runningSessions")}: ${count}`}
           >
             <Icon path={mdiConsole} size={18} />
-            {tr("returnToTerminal")}
-          </Link>
-          <button
-            onClick={() => {
-              if (menu.current) menu.current.open = false;
-              setConfirmIds([...registeredSessions]);
-              setConfirm(true);
-            }}
-          >
-            <Icon path={mdiStop} size={18} />
-            {tr("stopAll")}
-          </button>
-        </div>
-      </details>
+            <span>{count}</span>
+          </summary>
+          <div className="profile-dropdown">{controls}</div>
+        </details>
+      )}
       <TerminalCloseDialog
         ids={confirmIds}
         open={confirm}
         onOpenChange={setConfirm}
         returnFocus={() => {
-          const summary = menu.current?.querySelector("summary");
+          const summary = reportActivity
+            ? stopButton.current
+            : menu.current?.querySelector("summary");
           return summary?.isConnected && summary.getClientRects().length
             ? summary
             : terminalReturnFocusControl();
@@ -458,7 +472,7 @@ export function TerminalPage({ active = true }: { active?: boolean }) {
     </>
   );
 }
-import { registerModule } from "@panasms/runtime";
+import { registerModule, type BackgroundIndicatorProps } from "@panasms/runtime";
 
 const terminalModule = {
   id: "terminal",
